@@ -2,29 +2,24 @@
 
 When a robber, thief, or guardsman leaves while **Equip** is open, the game
 removes the worker and portrait but tries to free the weapon window as a
-control. The window and its weapon controls remain on screen, and a HUD control
+control. A weapon can remain visible, the row can stay empty, and a HUD control
 with the same numeric ID can be freed by mistake.
 
-The patch uses the same window destructor as the Transport dialog uses for a
-departing cart. It also clears the departing worker's six cached weapon slots
-so a returning worker or a different occupant gets fresh controls when the row
-is reused. The existing game code still decides when a worker has left and
-where to place arriving workers.
+The patch checks the live roster before the game refreshes the window. From
+the first gap or departed worker onward, it frees the weapon controls,
+portrait, background and child window, and clears each row's cached handles.
+The game's normal refresh fills the first free rows so remaining workers move
+up. Workers above the gap keep their existing controls.
 
-Requires German Gold 2.06, the game launch bridge, and loader API 3.
-The patch carries its own symbols in `builds/game-de-2.06.ini` inside the
-patch folder.
+The patch ships its own build symbols and requires loader API 3.
 
 ## Verification
 
-The `equipfix` test exercises two consecutive departures, with a neighboring
-row left occupied. It checks the window IDs passed to the destructor, the
-cleared item keys and control IDs, and the instruction edit used to pass the
-row offset.
+The Equip Fix regression covers an unchanged roster, two departures with a
+survivor between them, cleanup of weapon controls and child windows, and a
+worker returning to a cleared row.
 
-For an in-game check on German Gold 2.06, send two equipped workers outside
-and open **Equip** before they leave. Select a departing worker's weapon.
-Both departing rows should lose their portraits and weapon controls, any
-remaining worker should still be selectable, and the HUD should stay intact.
-Keep the dialog open until a worker returns and check their weapon controls
-again. Repeat in the robber fortress, thieves' guild and guardsmen's building.
+On German Gold 2.06, send an equipped worker outside while the Equip window
+is open. The weapon should disappear and the workers below should move up.
+Then send two workers out, keep the window open until one returns, and check
+that their recreated weapons are selectable and the HUD remains intact.

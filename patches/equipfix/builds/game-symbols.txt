@@ -1,3 +1,5 @@
-equipment_worker_remove=equipment_refresh+0xac
+equipment_refresh
 equipment_rows_operand=equipment_rows_init+0x1
+equipment_roster_operand=equipment_refresh+0x2bf
+ui_control_free
 ui_window_destroy

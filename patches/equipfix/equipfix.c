@@ -2,7 +2,7 @@
 
 #include "e1400patch/patch_api.h"
 
-enum { EQUIPMENT_SLOTS = 6 };
+enum { EQUIPMENT_ROWS = 32, EQUIPMENT_SLOTS = 6 };
 
 typedef struct {
     int32_t control;
@@ -20,54 +20,78 @@ typedef struct {
 _Static_assert(offsetof(EquipmentRow, weapons) == 0x10, "equipment slot offset");
 _Static_assert(sizeof(EquipmentRow) == 0x40, "equipment row stride");
 
-static uint8_t *equipment_rows;
-static void (__cdecl *destroy_window)(int32_t);
+static EquipmentRow *rows;
+static const uint32_t *roster;
+static void (__cdecl *free_control)(int32_t);
+static int (__cdecl *destroy_window)(int32_t);
+static int (__cdecl *original_refresh)(int32_t, int32_t);
 
-static void __cdecl remove_worker_equipment(uint32_t row_offset)
+static void clear_row(EquipmentRow *row)
 {
-    EquipmentRow *row = (EquipmentRow *)(equipment_rows + row_offset);
-
-    /* The window owns the weapon controls. Clear their cached IDs and item
-     * keys as well so a new occupant starts with six empty slots. */
-    destroy_window(row->window);
+    /* Weapon controls can outlive the row window. Free them explicitly while
+     * the window is still valid, then release the rest of the row. */
     for (size_t i = 0; i < EQUIPMENT_SLOTS; ++i) {
-        row->weapons[i].control = -1;
-        row->weapons[i].item = 0;
+        if (row->weapons[i].control >= 0)
+            free_control(row->weapons[i].control);
+        row->weapons[i] = (EquipmentSlot){.control = -1};
     }
+    if (row->portrait >= 0)
+        free_control(row->portrait);
+    if (row->background >= 0)
+        free_control(row->background);
+    if (row->window >= 0)
+        destroy_window(row->window);
+
+    row->employee = 0;
+    row->portrait = -1;
+    row->background = -1;
+    row->window = -1;
+}
+
+static int __cdecl refresh_equipment(int32_t form, int32_t window)
+{
+    for (size_t i = 0; i < EQUIPMENT_ROWS; ++i) {
+        size_t member = 0;
+        while (member < EQUIPMENT_ROWS && roster[member] != rows[i].employee)
+            ++member;
+        if (rows[i].employee && member < EQUIPMENT_ROWS)
+            continue;
+
+        /* The native refresh inserts workers into the first free row. Recycle
+         * only the suffix so it can recreate controls at the correct height. */
+        for (; i < EQUIPMENT_ROWS; ++i) {
+            if (rows[i].employee)
+                clear_row(&rows[i]);
+        }
+        break;
+    }
+    return original_refresh(form, window);
+}
+
+static uintptr_t address_operand(const uint8_t *instruction)
+{
+    uint32_t address;
+    memcpy(&address, instruction + 1, sizeof(address));
+    return address;
 }
 
 E1400_PATCH_EXPORT int __cdecl e1400_patch_apply(const E1400PatchApi *api, E1400Target target)
 {
-    /* Pass EBX (the row's byte offset) in place of EAX (its child-window ID).
-     * The original routine still clears the window ID after the call. */
-    uint8_t call[6] = {0x53, 0xe8};
-    E1400MemoryEdit edit = {0};
-    const uint8_t *site, *rows_operand;
-    uint32_t background_address, displacement;
+    const uint8_t *rows_operand, *roster_operand;
 
     if (!api || target != E1400_TARGET_GAME || api->api_version < 3 ||
         api->struct_size < offsetof(E1400PatchApi, patch_symbol) + sizeof(api->patch_symbol) ||
-        !api->patch_symbol || !api->edit_memory)
+        !api->patch_symbol || !api->hook)
         return E1400_ERROR_ARGUMENT;
 
-    site = api->patch_symbol(api, target, "equipment_worker_remove");
     rows_operand = api->patch_symbol(api, target, "equipment_rows_operand");
+    roster_operand = api->patch_symbol(api, target, "equipment_roster_operand");
+    free_control = api->patch_symbol(api, target, "ui_control_free");
     destroy_window = api->patch_symbol(api, target, "ui_window_destroy");
-    if (!site || !rows_operand || !destroy_window)
+    if (!rows_operand || !roster_operand || !free_control || !destroy_window)
         return E1400_ERROR_SYMBOL;
 
-    /* The verified initializer instruction embeds the address of row zero's
-     * background field. Read the live operand so relocation is respected. */
-    memcpy(&background_address, rows_operand + 1, sizeof(background_address));
-    equipment_rows = (uint8_t *)((uintptr_t)background_address - offsetof(EquipmentRow, background));
-
-    displacement = (uint32_t)((uintptr_t)remove_worker_equipment - ((uintptr_t)site + sizeof(call)));
-    memcpy(call + 2, &displacement, sizeof(displacement));
-    edit.struct_size = sizeof(edit);
-    edit.target = target;
-    edit.symbol = "equipment_worker_remove";
-    edit.length = sizeof(call);
-    edit.expected_hash = 0x86f88025u;
-    edit.replacement = call;
-    return api->edit_memory(api, &edit);
+    rows = (EquipmentRow *)(address_operand(rows_operand) - offsetof(EquipmentRow, background));
+    roster = (const uint32_t *)address_operand(roster_operand);
+    return api->hook(api, target, "equipment_refresh", refresh_equipment, (void **)&original_refresh);
 }
