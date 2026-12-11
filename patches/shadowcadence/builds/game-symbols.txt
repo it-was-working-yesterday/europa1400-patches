@@ -1,1 +1,10 @@
 shadow_phase_threshold=time_of_day_refresh+0x1c3
+time_of_day_refresh
+light_set_apply
+light_blend_keyframes
+scene_walk_with_context
+render_projected_shadows
+shadow_scene_root_operand=light_set_apply+0x4d
+shadow_scene_slot_operand=time_of_day_refresh+0x180
+shadow_direction_tolerance=shadow_slot_update+0x232
+shadow_position_tolerance=shadow_slot_update+0x252

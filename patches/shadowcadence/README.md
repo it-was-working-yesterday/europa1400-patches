@@ -17,3 +17,24 @@ visible jump and compare frame times across the same interval.
 
 The verified API v2 edit site is at VA `0x0052ab23`, offset `+2` for the
 comparison operand. The expected hash is generated with `tools/edit_hash.py`.
+
+## Render interpolation experiment (0.2.0)
+
+This version keeps the one-unit lighting threshold from 0.1.0 and adds a
+render-time blend for type-8 shadow projectors. For nearby advancing phases,
+it blends from the last displayed phase to the new sample over the observed
+interval between lighting samples. This is causal and can lag the clock by
+roughly one lighting sample. It snaps after a scene change, a clock jump, or a
+gap longer than 15 seconds. Scripted light-set applications clear the blend.
+The render pass restores the original phase after drawing.
+
+It also reduces the directional shadow-cache tolerance from 0.01 to 0.001
+and the point-light tolerance from 1.0 to 0.1. These are experimental values,
+chosen to let projected shadows follow the smaller phase changes while
+retaining cache reuse. The native silhouette texture sizes are unchanged.
+
+Compare with 0.1.0 using the same fixed city and room cameras, at the same
+time and speed. Check shadow edges for smaller or absent jumps, and check
+frame times during steady movement. Include a room transition, a pause and
+resume, and accelerated time. The finer tolerances can increase the number
+of silhouette redraws.
