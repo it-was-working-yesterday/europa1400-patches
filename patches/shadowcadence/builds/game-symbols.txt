@@ -1,0 +1,1 @@
+shadow_phase_threshold=time_of_day_refresh+0x1c3
